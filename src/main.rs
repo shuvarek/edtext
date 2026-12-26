@@ -1,3 +1,3 @@
-fn main() {
-    println!("edtext");
+fn main() -> eframe::Result<()> {
+    edtext::run()
 }
