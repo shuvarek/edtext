@@ -17,6 +17,10 @@ jobs:
         uses: actions/checkout@v4
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+      - name: Read version
+        id: version
+        run: |
+          echo "version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - name: Build release
         run: cargo build --release --locked
       - name: Verify executable
@@ -24,7 +28,7 @@ jobs:
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
-          name: edtext-linux-x86_64
+          name: "edtext-${{ steps.version.outputs.version }}-linux-x86_64"
           path: target/release/edtext
           if-no-files-found: error
           retention-days: 14

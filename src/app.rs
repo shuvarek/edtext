@@ -8,6 +8,8 @@ use crate::buffer::GapBuffer;
 enum Shortcut {
     Open,
     Save,
+    SaveAs,
+    New,
 }
 
 fn shortcut_from_event(event: &egui::Event) -> Option<Shortcut> {
@@ -27,8 +29,11 @@ fn shortcut_from_event(event: &egui::Event) -> Option<Shortcut> {
     }
 
     match *key {
-        egui::Key::O => Some(Shortcut::Open),
+        egui::Key::O if !modifiers.shift => Some(Shortcut::Open),
+        egui::Key::S if modifiers.shift => Some(Shortcut::SaveAs),
         egui::Key::S => Some(Shortcut::Save),
+        egui::Key::M if !modifiers.shift => Some(Shortcut::New),
+        egui::Key::Enter if !modifiers.shift => Some(Shortcut::New),
         _ => None,
     }
 }
@@ -128,6 +133,8 @@ impl eframe::App for EdtextApp {
             match shortcut {
                 Shortcut::Open => self.open_file(),
                 Shortcut::Save => self.save_file(),
+                Shortcut::SaveAs => self.save_file_as(),
+                Shortcut::New => self.new_document(),
             }
         }
 
@@ -155,12 +162,6 @@ impl eframe::App for EdtextApp {
                     .hint_text("ścieżka pliku")
                     .desired_width(360.0),
             );
-            if ui.button("Otwórz").clicked() {
-                self.open_file();
-            }
-            if ui.button("Zapisz").clicked() {
-                self.save_file();
-            }
         });
 
         ui.label(self.status.as_str());
@@ -196,6 +197,27 @@ mod tests {
     fn maps_open_and_save_shortcuts() {
         assert_eq!(shortcut_from_event(&ctrl_key(Key::O)), Some(Shortcut::Open));
         assert_eq!(shortcut_from_event(&ctrl_key(Key::S)), Some(Shortcut::Save));
+    }
+
+    #[test]
+    fn maps_save_as_and_new_shortcuts() {
+        let save_as = Event::Key {
+            key: Key::S,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers {
+                ctrl: true,
+                shift: true,
+                ..Modifiers::default()
+            },
+        };
+        assert_eq!(shortcut_from_event(&save_as), Some(Shortcut::SaveAs));
+        assert_eq!(shortcut_from_event(&ctrl_key(Key::M)), Some(Shortcut::New));
+        assert_eq!(
+            shortcut_from_event(&ctrl_key(Key::Enter)),
+            Some(Shortcut::New)
+        );
     }
 
     #[test]
