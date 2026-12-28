@@ -62,6 +62,24 @@ impl EdtextApp {
         }
     }
 
+    fn new_document(&mut self) {
+        self.buffer = GapBuffer::new("");
+        self.path.clear();
+        self.status = "Nowy dokument".to_owned();
+    }
+
+    fn write_file(&mut self, path: String) {
+        match fs::write(&path, self.buffer.as_str()) {
+            Ok(()) => {
+                self.path = path;
+                self.status = format!("Zapisano: {}", self.path);
+            }
+            Err(error) => {
+                self.status = format!("Błąd zapisu: {error}");
+            }
+        }
+    }
+
     fn save_file(&mut self) {
         let path = if self.path.is_empty() {
             let Some(path) = rfd::FileDialog::new()
@@ -74,16 +92,17 @@ impl EdtextApp {
         } else {
             self.path.clone()
         };
+        self.write_file(path);
+    }
 
-        match fs::write(&path, self.buffer.as_str()) {
-            Ok(()) => {
-                self.path = path;
-                self.status = format!("Zapisano: {}", self.path);
-            }
-            Err(error) => {
-                self.status = format!("Błąd zapisu: {error}");
-            }
-        }
+    fn save_file_as(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Text", &["txt", "md"])
+            .save_file()
+        else {
+            return;
+        };
+        self.write_file(path.to_string_lossy().into_owned());
     }
 }
 
@@ -112,6 +131,23 @@ impl eframe::App for EdtextApp {
             }
         }
 
+        let _ = egui::MenuBar::new().ui(ui, |ui| {
+            let _ = ui.menu_button("Plik", |ui| {
+                if ui.button("Nowy").clicked() {
+                    self.new_document();
+                }
+                if ui.button("Otwórz (C-o)").clicked() {
+                    self.open_file();
+                }
+                if ui.button("Zapisz (C-s)").clicked() {
+                    self.save_file();
+                }
+                if ui.button("Zapisz jako").clicked() {
+                    self.save_file_as();
+                }
+            });
+        });
+
         ui.horizontal(|ui| {
             ui.label("Plik:");
             ui.add(
@@ -139,7 +175,8 @@ impl eframe::App for EdtextApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{shortcut_from_event, Shortcut};
+    use super::{shortcut_from_event, EdtextApp, Shortcut};
+    use crate::buffer::GapBuffer;
     use eframe::egui::{Event, Key, Modifiers};
 
     fn ctrl_key(key: Key) -> Event {
@@ -188,5 +225,19 @@ mod tests {
             },
         };
         assert_eq!(shortcut_from_event(&repeated), None);
+    }
+
+    #[test]
+    fn new_document_clears_buffer_and_path() {
+        let mut app = EdtextApp {
+            buffer: GapBuffer::new("text"),
+            path: "test.txt".to_owned(),
+            ..Default::default()
+        };
+
+        app.new_document();
+
+        assert_eq!(app.buffer.as_str(), "");
+        assert!(app.path.is_empty());
     }
 }
