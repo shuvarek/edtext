@@ -4,6 +4,35 @@ use eframe::egui::{self, TextEdit};
 
 use crate::buffer::GapBuffer;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shortcut {
+    Open,
+    Save,
+}
+
+fn shortcut_from_event(event: &egui::Event) -> Option<Shortcut> {
+    let egui::Event::Key {
+        key,
+        pressed,
+        repeat,
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+
+    if !*pressed || *repeat || !modifiers.ctrl {
+        return None;
+    }
+
+    match *key {
+        egui::Key::O => Some(Shortcut::Open),
+        egui::Key::S => Some(Shortcut::Save),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct EdtextApp {
     buffer: GapBuffer,
@@ -13,10 +42,18 @@ pub struct EdtextApp {
 
 impl EdtextApp {
     fn open_file(&mut self) {
-        match fs::read_to_string(&self.path) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Text", &["txt", "md"])
+            .pick_file()
+        else {
+            return;
+        };
+
+        match fs::read_to_string(&path) {
             Ok(text) => {
                 self.buffer = GapBuffer::new(text);
                 self.buffer.set_gap_char(0);
+                self.path = path.to_string_lossy().into_owned();
                 self.status = format!("Otworzono: {}", self.path);
             }
             Err(error) => {
@@ -26,13 +63,21 @@ impl EdtextApp {
     }
 
     fn save_file(&mut self) {
-        if self.path.is_empty() {
-            self.status = "Najpierw podaj ścieżkę pliku.".to_owned();
-            return;
-        }
+        let path = if self.path.is_empty() {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("Text", &["txt", "md"])
+                .save_file()
+            else {
+                return;
+            };
+            path.to_string_lossy().into_owned()
+        } else {
+            self.path.clone()
+        };
 
-        match fs::write(&self.path, self.buffer.as_str()) {
+        match fs::write(&path, self.buffer.as_str()) {
             Ok(()) => {
+                self.path = path;
                 self.status = format!("Zapisano: {}", self.path);
             }
             Err(error) => {
@@ -48,6 +93,25 @@ impl eframe::App for EdtextApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let mut shortcuts = Vec::new();
+        ui.ctx().input_mut(|input| {
+            input.events.retain(|event| {
+                if let Some(shortcut) = shortcut_from_event(event) {
+                    shortcuts.push(shortcut);
+                    false
+                } else {
+                    true
+                }
+            });
+        });
+
+        for shortcut in shortcuts {
+            match shortcut {
+                Shortcut::Open => self.open_file(),
+                Shortcut::Save => self.save_file(),
+            }
+        }
+
         ui.horizontal(|ui| {
             ui.label("Plik:");
             ui.add(
@@ -70,5 +134,59 @@ impl eframe::App for EdtextApp {
             .desired_width(ui.available_width())
             .desired_rows(24)
             .show(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{shortcut_from_event, Shortcut};
+    use eframe::egui::{Event, Key, Modifiers};
+
+    fn ctrl_key(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+        }
+    }
+
+    #[test]
+    fn maps_open_and_save_shortcuts() {
+        assert_eq!(shortcut_from_event(&ctrl_key(Key::O)), Some(Shortcut::Open));
+        assert_eq!(shortcut_from_event(&ctrl_key(Key::S)), Some(Shortcut::Save));
+    }
+
+    #[test]
+    fn leaves_clipboard_events_untouched() {
+        assert_eq!(shortcut_from_event(&Event::Cut), None);
+        assert_eq!(shortcut_from_event(&Event::Copy), None);
+        assert_eq!(shortcut_from_event(&Event::Paste("text".to_owned())), None);
+    }
+
+    #[test]
+    fn ignores_unmodified_and_repeated_keys() {
+        let mut event = ctrl_key(Key::S);
+        let Event::Key { modifiers, .. } = &mut event else {
+            unreachable!();
+        };
+        modifiers.ctrl = false;
+        assert_eq!(shortcut_from_event(&event), None);
+
+        let repeated = Event::Key {
+            key: Key::S,
+            physical_key: None,
+            pressed: true,
+            repeat: true,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+        };
+        assert_eq!(shortcut_from_event(&repeated), None);
     }
 }
